@@ -1,14 +1,14 @@
 # DASKR
 
-[![Join the chat at https://gitter.im/JuliaDiffEq/Lobby](https://badges.gitter.im/JuliaDiffEq/Lobby.svg)](https://gitter.im/JuliaDiffEq/Lobby?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge&utm_content=badge)
+[![Join the chat at https://julialang.zulipchat.com #sciml-bridged](https://img.shields.io/static/v1?label=Zulip&message=chat&color=9558b2&labelColor=389826)](https://julialang.zulipchat.com/#narrow/stream/279055-sciml-bridged)
 
-[![Build Status](https://github.com/SciML/DASKR.jl/workflows/CI/badge.svg)](https://github.com/SciML/DASKR.jl/actions?query=workflow%3ACI)
-[![Coverage Status](https://coveralls.io/repos/github/JuliaDiffEq/DASKR.jl/badge.svg)](https://coveralls.io/github/JuliaDiffEq/DASKR.jl)
-[![codecov.io](http://codecov.io/github/SciML/DASKR.jl/coverage.svg?branch=master)](http://codecov.io/github/SciML/DASKR.jl?branch=master)
+[![Build Status](https://github.com/SciML/DASKR.jl/actions/workflows/Tests.yml/badge.svg)](https://github.com/SciML/DASKR.jl/actions/workflows/Tests.yml)
+[![Coverage Status](https://coveralls.io/repos/github/SciML/DASKR.jl/badge.svg)](https://coveralls.io/github/SciML/DASKR.jl)
+[![codecov.io](https://codecov.io/gh/SciML/DASKR.jl/coverage.svg?branch=master)](https://codecov.io/gh/SciML/DASKR.jl?branch=master)
 
 A solver for differential algebraic equations (DAE). This wraps the original DASKR FORTRAN solver. DASKR is a derivative of the DASSL solver with root finding. 
 
-An interface to the JuliaDiffEq common interface is also provided.
+An interface to the SciML common interface is also provided.
 
 ## Common Interface Example
 
@@ -29,7 +29,7 @@ prob = DAEProblem(resrob,u0,du0,tspan)
 sol = solve(prob, daskr())
 ```
 
-The options for `solve` are documented [at the common solver options page](http://diffeq.sciml.ai/dev/basics/common_solver_opts.html). For more details, see the [ODE Tutorial](http://diffeq.sciml.ai/dev/tutorials/ode_example.html) and the [DAE Tutorial](http://diffeq.sciml.ai/dev/tutorials/dae_example.html) pages from DifferentialEquations.jl.
+The options for `solve` are documented [at the common solver options page](https://docs.sciml.ai/DiffEqDocs/stable/basics/common_solver_opts/). For more details, see the [ODE Tutorial](https://docs.sciml.ai/DiffEqDocs/stable/tutorials/ode_example/) and the [DAE Tutorial](https://docs.sciml.ai/DiffEqDocs/stable/tutorials/dae_example/) pages from DifferentialEquations.jl.
 
 ## Citing
 
