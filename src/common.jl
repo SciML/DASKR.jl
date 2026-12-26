@@ -357,8 +357,6 @@ function SciMLBase.__solve(
         info[16] = 1
     end
 
-    liw = Int32[2 * N[1] + 40]
-
     jroot = zeros(Int32, max(nrt[1], 1))
     ipar = Int32[length(u0), nrt[1], length(u0)]
     # common_res_c returns (callback, userdata) - userdata is passed as rpar
