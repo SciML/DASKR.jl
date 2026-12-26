@@ -1,6 +1,5 @@
 module DASKR
 
-using Compat: Compat
 using DASKR_jll: DASKR_jll, libdaskr
 using Libdl: Libdl
 using SciMLLogging: SciMLLogging, @SciMLMessage
