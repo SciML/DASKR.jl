@@ -273,7 +273,6 @@ function SciMLBase.__solve(
         id = Int32[x ? 1 : -1 for x in prob.differential_vars]
     end
 
-    tout = [0.0]
     idid = Int32[0]
     info = zeros(Int32, 20)
 
