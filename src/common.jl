@@ -292,7 +292,31 @@ function SciMLBase.__solve(
     nrt = Int32[0]
     rtol = [reltol]
     atol = [abstol]
-    lrw = Int32[N[1]^3 + 9 * N[1] + 60 + 3 * nrt[1]]
+    has_jac = SciMLBase.has_jac(f!)
+    jac_rows = N[1]
+    if LinearSolver == :SPIGMR
+        # Keep the existing workspace until the common interface supplies a valid PSOL.
+        lrw = Int32[N[1]^3 + 9 * N[1] + 60 + 3 * nrt[1]]
+    else
+        # Match DDASKR's LENRW calculation (ddaskr.f, LRW argument).
+        n = Int64(N[1])
+        maxord = 1 <= alg.max_order <= 5 ? alg.max_order : 5
+        lenrw = 60 + max(maxord + 4, 7) * n + 3 * nrt[1]
+        ml, mu = alg.jac_lower, alg.jac_upper
+        if info[6] == 0
+            lenrw += n^2
+        elseif 0 <= ml < n && 0 <= mu < n
+            jac_rows = Int32(2 * Int64(ml) + mu + 1)
+            lenrw += jac_rows * n
+            if !has_jac
+                lenrw += 2 * (div(n, Int64(ml) + mu + 1) + 1)
+            end
+        end
+        if alg.exclude_algebraic_errors
+            lenrw += n
+        end
+        lrw = Int32[lenrw]
+    end
     rwork = zeros(lrw[1])
 
     liw = Int32[2 * N[1] + 40]
@@ -360,12 +384,12 @@ function SciMLBase.__solve(
     liw = Int32[2 * N[1] + 40]
 
     jroot = zeros(Int32, max(nrt[1], 1))
-    ipar = Int32[length(u0), nrt[1], length(u0)]
+    ipar = Int32[length(u0), nrt[1], jac_rows]
     # common_res_c returns (callback, userdata) - userdata is passed as rpar
     res, rpar = common_res_c(f!, prob.p)
     rt = Int32[0]
 
-    if SciMLBase.has_jac(f!)
+    if has_jac
         # Get just the callback pointer - we reuse rpar from common_res_c
         # Both res and jac callbacks share the same userdata (rpar) which
         # contains the function and parameters
