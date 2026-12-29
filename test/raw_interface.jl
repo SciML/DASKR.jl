@@ -49,10 +49,48 @@ let
         liw, rpar, ipar, jac, psol, rt, nrt, jroot
     )
     @show (t, y, yp)
+    @test idid[1] == 3
+    @test t[1] == tout[1]
     tout = [5.0]
     DASKR.unsafe_solve(
         res, N, t, y, yp, tout, info, rtol, atol, idid, rwork, lrw, iwork,
         liw, rpar, ipar, jac, psol, rt, nrt, jroot
     )
     @show (t, y, yp)
+    @test idid[1] == 3
+    @test t[1] == tout[1]
+end
+
+@testset "Raw callback buffers" begin
+    t, cj = Ref(1.5), Ref(2.5)
+    y, yp = [1.0, 2.0], [3.0, 4.0]
+    ipar = Int32[2, 1, 3]
+
+    function root(t::Float64, y::Vector{Float64}, yp::Vector{Float64}, out::Vector{Int32})
+        @test length(out) == 1
+        out[1] = t > 1.0 && last(y) + last(yp) == 6.0
+        return nothing
+    end
+    rt, rtdata = DASKR.rt_c(root)
+    rval = zeros(Int32, 1)
+    ccall(
+        rt, Nothing,
+        (Ref{Int32}, Ref{Float64}, Ptr{Float64}, Ptr{Float64}, Ref{Int32}, Ptr{Int32}, Any, Ptr{Int32}),
+        Ref(Int32(2)), t, y, yp, Ref(Int32(1)), rval, rtdata, ipar
+    )
+    @test rval == [1]
+
+    function jacobian(t::Float64, y::Vector{Float64}, yp::Vector{Float64}, pd::Matrix{Float64}, cj::Float64)
+        @test size(pd) == (3, 2)
+        pd[end, end] = t + last(y) + last(yp) + cj
+        return nothing
+    end
+    jac, jacdata = DASKR.jac_c(jacobian)
+    pd = zeros(3, 2)
+    ccall(
+        jac, Nothing,
+        (Ref{Float64}, Ptr{Float64}, Ptr{Float64}, Ptr{Float64}, Ref{Float64}, Any, Ptr{Int32}),
+        t, y, yp, pd, cj, jacdata, ipar
+    )
+    @test pd[end, end] == 10.0
 end

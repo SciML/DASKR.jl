@@ -40,8 +40,10 @@ const warnkeywords = (
     :internalnorm, :gamma, :beta1, :beta2, :qmax, :qmin, :qoldinit,
 )
 
+const ddaskr_ptr = Ref{Ptr{Cvoid}}(C_NULL)
+
 function __init__()
-    global lib = Libdl.dlopen(libdaskr)
+    ddaskr_ptr[] = Libdl.dlsym(Libdl.dlopen(libdaskr), :ddaskr_)
     return global warnlist = Set(warnkeywords)
 end
 
