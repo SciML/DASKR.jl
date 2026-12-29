@@ -1,6 +1,6 @@
 name = "DASKR"
 uuid = "165a45c3-f624-5814-8e85-3bdf39a7becd"
-version = "3.2.4"
+version = "3.2.5"
 
 [deps]
 DASKR_jll = "655fdf9c-4522-5e7e-b537-e46a52300ea6"
