@@ -111,6 +111,59 @@ let
     nothing
 end
 
+@testset "Direct solver workspace" begin
+    function decay_dae!(res, du, u, p, t)
+        for i in 1:(length(u) - 1)
+            res[i] = du[i] + u[i]
+        end
+        res[end] = u[end] - u[end - 1]
+        return nothing
+    end
+
+    @testset "$solver, N=$n" for (solver, n) in (
+            (:Dense, 2), (:Dense, 256), (:Banded, 2), (:Banded, 32), (:Banded, 2048),
+        )
+        prob = DAEProblem(
+            decay_dae!, -ones(n), ones(n), (0.0, 1.0);
+            differential_vars = [trues(n - 1); false]
+        )
+        alg = daskr(
+            linear_solver = solver, jac_lower = 1,
+            max_order = n == 32 ? 2 : 5, exclude_algebraic_errors = n == 32
+        )
+        sol = solve(prob, alg; abstol = 1.0e-8, reltol = 1.0e-6)
+        @test successful_retcode(sol)
+        @test sol.t[end] == 1.0
+        @test maximum(abs, sol.u[end] .- exp(-1.0)) < 1.0e-4
+    end
+
+    n = 16
+    band_jac_called = Ref(false)
+    function decay_band_jac!(J, du, u, p, cj, t)
+        band_jac_called[] = true
+        @test size(J) == (3, n)
+        for i in 1:(n - 1)
+            J[2, i] = 1 + cj
+        end
+        J[3, n - 1] = -1
+        J[2, n] = 1
+        return nothing
+    end
+    prob = DAEProblem(
+        DAEFunction(decay_dae!; jac = decay_band_jac!),
+        -ones(n), ones(n), (0.0, 1.0); differential_vars = [trues(n - 1); false]
+    )
+    alg = daskr(linear_solver = :Banded, jac_lower = 1)
+    sol = solve(prob, alg; abstol = 1.0e-8, reltol = 1.0e-6)
+    @test band_jac_called[]
+    @test successful_retcode(sol)
+    @test sol.t[end] == 1.0
+    @test maximum(abs, sol.u[end] .- exp(-1.0)) < 1.0e-4
+
+    invalid_band = daskr(linear_solver = :Banded, jac_lower = -1)
+    @test solve(prob, invalid_band; verbose = false).retcode == ReturnCode.Failure
+end
+
 # Test DAE initialization algorithms
 @testset "DAE Initialization" begin
     function init_resrob(r, yp, y, p, tres)
