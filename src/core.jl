@@ -24,58 +24,54 @@ end
 
 function _res_callback(t, y, yp, cj, delta, ires, rpar, ipar)
     userdata = unsafe_pointer_to_objref(rpar)::DASKRFunUserData
-    n = convert(Array{Int}, unsafe_wrap(Array, ipar, (3,)))
-    t_arr = unsafe_wrap(Array, t, (1,))
-    y_arr = unsafe_wrap(Array, y, (n[1],))
-    yp_arr = unsafe_wrap(Array, yp, (n[1],))
-    delta_arr = unsafe_wrap(Array, delta, (n[1],))
-    userdata.fun(first(t_arr), y_arr, yp_arr, delta_arr)
+    n = Int(unsafe_load(ipar, 1))
+    y_arr = unsafe_wrap(Array, y, (n,))
+    yp_arr = unsafe_wrap(Array, yp, (n,))
+    delta_arr = unsafe_wrap(Array, delta, (n,))
+    userdata.fun(unsafe_load(t), y_arr, yp_arr, delta_arr)
     return nothing
 end
 
 function _rt_callback(neq, t, y, yp, nrt, rval, rpar, ipar)
     userdata = unsafe_pointer_to_objref(rpar)::DASKRFunUserData
-    n = convert(Array{Int}, unsafe_wrap(Array, ipar, (3,)))
-    t_arr = unsafe_wrap(Array, t, (1,))
-    y_arr = unsafe_wrap(Array, y, (n[1],))
-    yp_arr = unsafe_wrap(Array, yp, (n[1],))
-    rval_arr = unsafe_wrap(Array, rval, (n[2],))
-    userdata.fun(first(t_arr), y_arr, yp_arr, rval_arr)
+    n = Int(unsafe_load(ipar, 1))
+    nr = Int(unsafe_load(ipar, 2))
+    y_arr = unsafe_wrap(Array, y, (n,))
+    yp_arr = unsafe_wrap(Array, yp, (n,))
+    rval_arr = unsafe_wrap(Array, rval, (nr,))
+    userdata.fun(unsafe_load(t), y_arr, yp_arr, rval_arr)
     return nothing
 end
 
 function _jac_callback(t, y, yp, pd, cj, rpar, ipar)
     userdata = unsafe_pointer_to_objref(rpar)::DASKRFunUserData
-    n = convert(Array{Int}, unsafe_wrap(Array, ipar, (3,)))
-    _t = unsafe_wrap(Array, t, (1,))
-    _y = unsafe_wrap(Array, y, (n[1],))
-    _yp = unsafe_wrap(Array, yp, (n[1],))
-    _pd = unsafe_wrap(Array, pd, (n[3], n[1]))
-    _cj = unsafe_wrap(Array, cj, (1,))
-    userdata.fun(first(_t), _y, _yp, _pd, first(_cj[1]))
+    n = Int(unsafe_load(ipar, 1))
+    nrows = Int(unsafe_load(ipar, 3))
+    y_arr = unsafe_wrap(Array, y, (n,))
+    yp_arr = unsafe_wrap(Array, yp, (n,))
+    pd_arr = unsafe_wrap(Array, pd, (nrows, n))
+    userdata.fun(unsafe_load(t), y_arr, yp_arr, pd_arr, unsafe_load(cj))
     return nothing
 end
 
 function _common_res_callback(t, y, yp, cj, delta, ires, rpar, ipar)
     userdata = unsafe_pointer_to_objref(rpar)::DASKRUserData
-    n = convert(Array{Int}, unsafe_wrap(Array, ipar, (3,)))
-    t_arr = unsafe_wrap(Array, t, (1,))
-    y_arr = unsafe_wrap(Array, y, (n[1],))
-    yp_arr = unsafe_wrap(Array, yp, (n[1],))
-    delta_arr = unsafe_wrap(Array, delta, (n[1],))
-    userdata.fun(delta_arr, yp_arr, y_arr, userdata.p, first(t_arr))
+    n = Int(unsafe_load(ipar, 1))
+    y_arr = unsafe_wrap(Array, y, (n,))
+    yp_arr = unsafe_wrap(Array, yp, (n,))
+    delta_arr = unsafe_wrap(Array, delta, (n,))
+    userdata.fun(delta_arr, yp_arr, y_arr, userdata.p, unsafe_load(t))
     return nothing
 end
 
 function _common_jac_callback(t, y, yp, pd, cj, rpar, ipar)
     userdata = unsafe_pointer_to_objref(rpar)::DASKRUserData
-    n = convert(Array{Int}, unsafe_wrap(Array, ipar, (3,)))
-    _t = unsafe_wrap(Array, t, (1,))
-    _y = unsafe_wrap(Array, y, (n[1],))
-    _yp = unsafe_wrap(Array, yp, (n[1],))
-    _pd = unsafe_wrap(Array, pd, (n[3], n[1]))
-    _cj = unsafe_wrap(Array, cj, (1,))
-    userdata.fun.jac(_pd, _yp, _y, userdata.p, first(_cj[1]), first(_t))
+    n = Int(unsafe_load(ipar, 1))
+    nrows = Int(unsafe_load(ipar, 3))
+    y_arr = unsafe_wrap(Array, y, (n,))
+    yp_arr = unsafe_wrap(Array, yp, (n,))
+    pd_arr = unsafe_wrap(Array, pd, (nrows, n))
+    userdata.fun.jac(pd_arr, yp_arr, y_arr, userdata.p, unsafe_load(cj), unsafe_load(t))
     return nothing
 end
 
@@ -1493,7 +1489,7 @@ function unsafe_solve(
         rt, nrt, jroot
     )
     return ccall(
-        Libdl.dlsym(lib, :ddaskr_), Nothing,
+        ddaskr_ptr[], Nothing,
         (
             Ptr{Nothing}, Ref{Int32}, Ref{Float64}, Ptr{Float64}, Ptr{Float64}, # RES, NEQ, T, Y, YPRIME
             Ptr{Float64}, Ptr{Int32}, Ptr{Float64}, Ptr{Float64},            # TOUT, INFO, RTOL, ATOL

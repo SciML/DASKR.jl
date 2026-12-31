@@ -44,7 +44,7 @@ using PrecompileTools: PrecompileTools, @compile_workload, @setup_workload
         )
 
         # Note: We cannot call solve() during precompilation because
-        # unsafe_solve requires `lib` which is set in __init__().
+        # unsafe_solve requires `ddaskr_ptr` which is set in __init__().
         # The solve path will be compiled on first use.
     end
 end

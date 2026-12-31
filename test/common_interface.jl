@@ -111,6 +111,59 @@ let
     nothing
 end
 
+@testset "Direct solver workspace" begin
+    function decay_dae!(res, du, u, p, t)
+        for i in 1:(length(u) - 1)
+            res[i] = du[i] + u[i]
+        end
+        res[end] = u[end] - u[end - 1]
+        return nothing
+    end
+
+    @testset "$solver, N=$n" for (solver, n) in (
+            (:Dense, 2), (:Dense, 256), (:Banded, 2), (:Banded, 32), (:Banded, 2048),
+        )
+        prob = DAEProblem(
+            decay_dae!, -ones(n), ones(n), (0.0, 1.0);
+            differential_vars = [trues(n - 1); false]
+        )
+        alg = daskr(
+            linear_solver = solver, jac_lower = 1,
+            max_order = n == 32 ? 2 : 5, exclude_algebraic_errors = n == 32
+        )
+        sol = solve(prob, alg; abstol = 1.0e-8, reltol = 1.0e-6)
+        @test successful_retcode(sol)
+        @test sol.t[end] == 1.0
+        @test maximum(abs, sol.u[end] .- exp(-1.0)) < 1.0e-4
+    end
+
+    n = 16
+    band_jac_called = Ref(false)
+    function decay_band_jac!(J, du, u, p, cj, t)
+        band_jac_called[] = true
+        @test size(J) == (3, n)
+        for i in 1:(n - 1)
+            J[2, i] = 1 + cj
+        end
+        J[3, n - 1] = -1
+        J[2, n] = 1
+        return nothing
+    end
+    prob = DAEProblem(
+        DAEFunction(decay_dae!; jac = decay_band_jac!),
+        -ones(n), ones(n), (0.0, 1.0); differential_vars = [trues(n - 1); false]
+    )
+    alg = daskr(linear_solver = :Banded, jac_lower = 1)
+    sol = solve(prob, alg; abstol = 1.0e-8, reltol = 1.0e-6)
+    @test band_jac_called[]
+    @test successful_retcode(sol)
+    @test sol.t[end] == 1.0
+    @test maximum(abs, sol.u[end] .- exp(-1.0)) < 1.0e-4
+
+    invalid_band = daskr(linear_solver = :Banded, jac_lower = -1)
+    @test solve(prob, invalid_band; verbose = false).retcode == ReturnCode.Failure
+end
+
 # Test DAE initialization algorithms
 @testset "DAE Initialization" begin
     function init_resrob(r, yp, y, p, tres)
@@ -261,4 +314,67 @@ let
     @test sol.u[end] != prob.u0
     @test sol.t[end] ≈ sol_steps.t[end]
     @test sol.u[end] ≈ sol_steps.u[end]
+end
+
+@testset "DASKR failure outputs" begin
+    valid_point = DASKR._daskr_valid_failure_point
+    for idid in (-1, -6, -7, -13, -14)
+        @test valid_point(idid, 0.5, 0.25, 2, 1)
+    end
+    for idid in (-2, -3)
+        @test valid_point(idid, 0.5, 0.25, 2, 1)
+        @test valid_point(idid, 0.5, 0.5, 2, 2)
+        @test !valid_point(idid, 0.5, 0.25, 2, 2)
+    end
+    for idid in (-4, -12, -15, -33)
+        @test !valid_point(idid, 0.5, 0.25, 2, 1)
+    end
+
+    function unit_rate!(res, du, u, p, t)
+        res[1] = du[1] - 1
+        return nothing
+    end
+    prob = DAEProblem(unit_rate!, ones(1), zeros(1), (0.0, 1.0))
+    # Exact steps for u(t) = t. DDASKR's precision check passes at 1/4
+    # and fails with IDID = -2 after the accepted step to 3/8.
+    opts = (; reltol = 0.0, abstol = 7.0e-15, dt = 0.125, dtmax = 0.125, verbose = false)
+    sol = solve(prob, daskr(); opts..., save_everystep = false, dense = true)
+    @test sol.retcode == ReturnCode.Failure
+    @test sol.t == [0.0, 0.375]
+    @test sol.u == [zeros(1), [0.375]]
+    @test sol.du == [ones(1), ones(1)]
+
+    for (save_opts, expected) in (
+            ((; saveat = 0.25), [0.0, 0.25, 0.375]),
+            ((; saveat = [0.25], save_end = true), [0.25, 0.375]),
+            ((; saveat = [0.25, 1.0]), [0.25]),
+            ((; saveat = 0.25, save_end = false), [0.0, 0.25]),
+            ((; save_start = false), [0.375]),
+            # DDASKR returns TN = 3/8 but leaves Y and YPRIME at 5/16.
+            ((; saveat = [0.3125], save_end = true), [0.3125]),
+        )
+        sol = solve(prob, daskr(); opts..., save_everystep = false, save_opts...)
+        @test sol.retcode == ReturnCode.Failure
+        @test sol.t == expected
+        @test sol.u == [[t] for t in expected]
+        @test sol.du === nothing
+    end
+
+    for (save_opts, expected) in (
+            ((; save_start = false), [1.0]),
+            ((; saveat = [0.25, 0.5]), [0.25, 0.5]),
+            ((; saveat = [0.25, 1.0], save_end = false), [0.25]),
+            ((; saveat = [0.25], save_end = true), [0.25, 1.0]),
+        )
+        sol = solve(prob, daskr(); save_everystep = false, save_opts...)
+        @test sol.retcode == ReturnCode.Success
+        @test sol.t == expected
+    end
+
+    sol = solve(
+        prob, daskr(); saveat = [0.125], save_end = false,
+        dt = 0.125, dtmax = 0.125, maxiters = 2,
+    )
+    @test sol.retcode == ReturnCode.MaxIters
+    @test sol.t == [0.125]
 end
