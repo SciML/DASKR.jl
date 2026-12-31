@@ -131,6 +131,14 @@ export daskr
 
 ## Solve for DAEs uses raw_solver
 
+function _daskr_valid_failure_point(idid, t, previous_t, steps, previous_steps)
+    if idid == -2 || idid == -3
+        # A pre-step failure can return TN with Y and YPRIME still at the last output.
+        return steps > previous_steps || t == previous_t
+    end
+    return idid == -1 || -11 <= idid <= -5 || idid == -13 || idid == -14
+end
+
 function SciMLBase.__solve(
         prob::SciMLBase.AbstractDAEProblem{
             uType, duType, tupType,
@@ -146,6 +154,7 @@ function SciMLBase.__solve(
         save_start = save_everystep || isempty(saveat) ||
             saveat isa Number ?
             true : prob.tspan[1] in saveat,
+        save_end = nothing,
         save_timeseries = nothing, dtmax = nothing,
         userdata = nothing, dt = nothing, alias_u0 = false,
         initializealg = DefaultInit(),
@@ -193,15 +202,9 @@ function SciMLBase.__solve(
         saveat_vec = convert(Vector{tType}, collect(saveat))
     end
 
-    if !isempty(saveat_vec) && saveat_vec[end] == tspan[2]
-        pop!(saveat_vec)
-    end
-
-    if !isempty(saveat_vec) && saveat_vec[1] == tspan[1]
-        save_ts = sort(unique([saveat_vec[2:end]; tspan[2]]))
-    else
-        save_ts = sort(unique([saveat_vec; tspan[2]]))
-    end
+    save_end_default = save_everystep || isempty(saveat_vec) || saveat isa Number
+    save_final = save_end === nothing ? save_end_default || T in saveat_vec : save_end
+    save_ts = sort(unique([saveat_vec; T]))
 
     if T < save_ts[end]
         error("Final saving timepoint is past the solving timespan")
@@ -292,7 +295,31 @@ function SciMLBase.__solve(
     nrt = Int32[0]
     rtol = [reltol]
     atol = [abstol]
-    lrw = Int32[N[1]^3 + 9 * N[1] + 60 + 3 * nrt[1]]
+    has_jac = SciMLBase.has_jac(f!)
+    jac_rows = N[1]
+    if LinearSolver == :SPIGMR
+        # Keep the existing workspace until the common interface supplies a valid PSOL.
+        lrw = Int32[N[1]^3 + 9 * N[1] + 60 + 3 * nrt[1]]
+    else
+        # Match DDASKR's LENRW calculation (ddaskr.f, LRW argument).
+        n = Int64(N[1])
+        maxord = 1 <= alg.max_order <= 5 ? alg.max_order : 5
+        lenrw = 60 + max(maxord + 4, 7) * n + 3 * nrt[1]
+        ml, mu = alg.jac_lower, alg.jac_upper
+        if info[6] == 0
+            lenrw += n^2
+        elseif 0 <= ml < n && 0 <= mu < n
+            jac_rows = Int32(2 * Int64(ml) + mu + 1)
+            lenrw += jac_rows * n
+            if !has_jac
+                lenrw += 2 * (div(n, Int64(ml) + mu + 1) + 1)
+            end
+        end
+        if alg.exclude_algebraic_errors
+            lenrw += n
+        end
+        lrw = Int32[lenrw]
+    end
     rwork = zeros(lrw[1])
 
     liw = Int32[2 * N[1] + 40]
@@ -358,12 +385,12 @@ function SciMLBase.__solve(
     end
 
     jroot = zeros(Int32, max(nrt[1], 1))
-    ipar = Int32[length(u0), nrt[1], length(u0)]
+    ipar = Int32[length(u0), nrt[1], jac_rows]
     # common_res_c returns (callback, userdata) - userdata is passed as rpar
     res, rpar = common_res_c(f!, prob.p)
     rt = Int32[0]
 
-    if SciMLBase.has_jac(f!)
+    if has_jac
         # Get just the callback pointer - we reuse rpar from common_res_c
         # Both res and jac callbacks share the same userdata (rpar) which
         # contains the function and parameters
@@ -377,7 +404,6 @@ function SciMLBase.__solve(
     ures = Vector{Float64}[]
     dures = Vector{Float64}[]
     save_start ? ts = [t0] : ts = Float64[]
-    save_start ? start_idx = 1 : start_idx = 2
     save_start && push!(ures, copy(u0))
     save_start && dense && push!(dures, copy(du0))
 
@@ -388,16 +414,17 @@ function SciMLBase.__solve(
         u = copy(u0)
         du = copy(du0)
     end
-    # The Inner Loops : Style depends on save_timeseries
-    for k in start_idx:length(save_ts)
-        tout = [save_ts[k]]
-        while t[1] < save_ts[k]
+    valid_failure_point = false
+    for target in save_ts
+        tout = [target]
+        while t[1] < target
             # When remaining budget is below DDASKR's 500-step IDID=-1 chunk,
             # use intermediate-output mode so maxiters matches across save modes.
             steps_taken = Int(iwork[11])
             if !save_everystep && (maxiters - steps_taken) < 500
                 info[3] = Int32(1)
             end
+            previous_t = t[1]
             unsafe_solve(
                 res, N, t, u, du, tout, info, rtol, atol, idid, rwork,
                 lrw, iwork, liw, rpar, ipar, jac, psol, rt, nrt, jroot
@@ -409,19 +436,23 @@ function SciMLBase.__solve(
                 continue
             end
             if idid[1] < 0
+                valid_failure_point = _daskr_valid_failure_point(
+                    idid[1], t[1], previous_t, iwork[11], steps_taken
+                )
                 break
             end
             # Temporary intermediate mode for budget control must not invent
             # save points; still save when we hit this output time.
-            if save_everystep || t[1] >= save_ts[k]
+            if (t[1] != T || save_final) && (save_everystep || t[1] >= target)
                 push!(ures, copy(u))
                 push!(ts, t[1])
                 dense && push!(dures, copy(du))
             end
             # Only MaxIters when work remains (finishing on the last allowed
             # step is Success, matching OrdinaryDiffEq).
-            if iwork[11] >= maxiters && t[1] < save_ts[end]
+            if iwork[11] >= maxiters && t[1] < T
                 idid[1] = -1
+                valid_failure_point = true
                 break
             end
         end
@@ -473,11 +504,15 @@ function SciMLBase.__solve(
         retcode = ReturnCode.Success
     end
 
-    # MaxIters keeps the last accepted point when ts is empty or lags t.
-    if retcode == ReturnCode.MaxIters && (isempty(ts) || ts[end] != t[1])
-        push!(ures, copy(u))
-        push!(ts, t[1])
-        dense && push!(dures, copy(du))
+    if valid_failure_point && t0 < t[1] <= T && (isempty(ts) || ts[end] < t[1])
+        # MaxIters keeps the last point by default even for a vector schedule.
+        save_failure = save_end === nothing ?
+            save_end_default || retcode == ReturnCode.MaxIters : save_end
+        if t[1] == T ? save_final : (save_failure || t[1] in save_ts)
+            push!(ures, copy(u))
+            push!(ts, t[1])
+            dense && push!(dures, copy(du))
+        end
     end
 
     # `ures` only contains u0 when `save_start`; always map the full saved list.
@@ -492,9 +527,16 @@ function SciMLBase.__solve(
         end
     end
 
+    derivatives = if !dense
+        nothing
+    elseif prob.du0 isa Number
+        duType[du[1] for du in dures]
+    else
+        duType[reshape(du, sizedu) for du in dures]
+    end
+
     return SciMLBase.build_solution(
-        prob, alg, ts, timeseries,
-        du = dures,
+        prob, alg, ts, timeseries, derivatives;
         dense = dense,
         timeseries_errors = timeseries_errors,
         retcode = retcode
